@@ -1,0 +1,350 @@
+package com.scott.aeroshi.logics
+
+import android.content.Context
+import android.net.Uri
+import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.compose.runtime.*
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import com.scott.aeroshi.R
+import com.scott.aeroshi.ui.AeroshiMediaFolder
+import com.scott.aeroshi.ui.AeroshiMediaHelper
+import kotlinx.coroutines.*
+import java.io.File
+
+private val AudioExtensions = setOf("opus", "ogg", "m4a", "aac", "mp3", "flac", "wav", "ac3", "eac3", "alac")
+
+data class PreviewResult(
+    val tempFile: File,
+    val outputExt: String,
+    val mimeType: String,
+    val sourceSizeBytes: Long,
+    val outputSizeBytes: Long,
+    val codecLabel: String,
+    val durationMs: Long,
+) {
+    val isAudio: Boolean
+        get() = mimeType.startsWith("audio/", ignoreCase = true) ||
+            outputExt.lowercase().trimStart('.') in AudioExtensions
+}
+
+@Stable
+class VideoPreviewState(
+    private val context: Context,
+    private val haptic: HapticFeedback,
+    private val scope: CoroutineScope,
+    val result: PreviewResult,
+    val player: ExoPlayer,
+    val isFromDraft: Boolean,
+    private val audioBooster: PreviewAudioBooster? = null,
+    private val onClearInput: () -> Unit,
+    private val onDraftSaved: () -> Unit,
+    private val onShareDraft: () -> Unit,
+    private val onClose: () -> Unit,
+) {
+    val isAudio: Boolean get() = result.isAudio
+
+    var isPlaying by mutableStateOf(true); internal set
+    var positionMs by mutableStateOf(0L); internal set
+    var durationMs by mutableStateOf(result.durationMs.coerceAtLeast(0L)); internal set
+    var videoAspectRatio by mutableStateOf(16f / 9f); internal set
+    var isSeeking by mutableStateOf(false); internal set
+    var seekFraction by mutableStateOf(0f); internal set
+    var isSaving by mutableStateOf(false); private set
+    var isSaved by mutableStateOf(false); private set
+    var isDrafting by mutableStateOf(false); private set
+    var isDrafted by mutableStateOf(false); private set
+    private var isClosing = false
+
+    internal val isClosingNow: Boolean get() = isClosing
+
+    val progressFraction: Float
+        get() = if (isSeeking) seekFraction else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val displayPositionMs: Long
+        get() = if (isSeeking && durationMs > 0L) (seekFraction * durationMs).toLong() else positionMs
+
+    fun togglePlayPause() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun onSeekChange(fraction: Float) { isSeeking = true; seekFraction = fraction.coerceIn(0f, 1f) }
+
+    fun onSeekFinished() {
+        val target = if (durationMs > 0L) (seekFraction * durationMs).toLong() else 0L
+        positionMs = target
+        player.seekTo(target)
+        isSeeking = false
+    }
+
+    fun onSaveClick() {
+        if (isSaving || isSaved || isDrafting || isClosing) return
+        isSaving = true
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val appContext = context.applicationContext
+        val snapResult = result
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                // TODO: arahkan folder ke audio ketika enum AeroshiMediaFolder audio sudah siap
+                AeroshiMediaHelper.saveFileToPublicMediaStore(
+                    context = appContext,
+                    sourceFile = snapResult.tempFile,
+                    displayName = snapResult.tempFile.name,
+                    mimeType = snapResult.mimeType,
+                    folder = AeroshiMediaFolder.VIDEO,
+                )
+            }
+            isSaving = false
+            saved.onSuccess { location ->
+                isSaved = true
+                if (!isFromDraft) onClearInput()
+                Toast.makeText(appContext, appContext.getString(R.string.preview_toast_saved_fmt, location), Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                Toast.makeText(appContext, err.message ?: appContext.getString(R.string.preview_toast_save_failed), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun onDraftClick() {
+        if (isFromDraft) {
+            if (!isSaving && !isClosing) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onShareDraft()
+            }
+            return
+        }
+        if (isSaving || isDrafting || isDrafted || isSaved || isClosing) return
+        isDrafting = true
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val appContext = context.applicationContext
+        val snapResult = result
+        scope.launch {
+            // TODO: panggil saveAudioDraft untuk mode audio ketika AeroshiDraftStore audio sudah ada
+            val saved = withContext(Dispatchers.IO) { AeroshiDraftStore.saveVideoDraft(appContext, snapResult) }
+            isDrafting = false
+            saved.onSuccess {
+                isDrafted = true
+                onClearInput()
+                onDraftSaved()
+                Toast.makeText(appContext, appContext.getString(R.string.preview_toast_draft_saved), Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(appContext, err.message ?: appContext.getString(R.string.preview_toast_draft_failed), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun onCloseClick() {
+        if (isSaving || isDrafting || isClosing) return
+        if (isFromDraft) {
+            isClosing = true
+            audioBooster?.release()
+            player.stop()
+            onClose()
+            return
+        }
+        if (isSaved || isDrafted) {
+            isClosing = true
+            audioBooster?.release()
+            player.stop()
+            val fileToDelete = result.tempFile
+            CoroutineScope(Dispatchers.IO).launch { try { if (fileToDelete.exists()) fileToDelete.delete() } catch (_: Throwable) { } }
+            onClose()
+            return
+        }
+        isClosing = true
+        isDrafting = true
+        audioBooster?.release()
+        player.stop()
+        val appContext = context.applicationContext
+        val snapResult = result
+        CoroutineScope(NonCancellable + Dispatchers.IO).launch {
+            val saved = AeroshiDraftStore.saveVideoDraft(appContext, snapResult)
+            if (saved.isSuccess) try { if (snapResult.tempFile.exists()) snapResult.tempFile.delete() } catch (_: Throwable) { }
+            withContext(Dispatchers.Main) {
+                isDrafting = false
+                saved.onSuccess {
+                    onClearInput()
+                    onDraftSaved()
+                    Toast.makeText(appContext, appContext.getString(R.string.preview_toast_auto_drafted), Toast.LENGTH_SHORT).show()
+                    onClose()
+                }.onFailure { err ->
+                    isClosing = false
+                    Toast.makeText(appContext, err.message ?: appContext.getString(R.string.preview_toast_draft_failed), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+}
+
+private fun buildPreviewAudioAttributes(useSpeakerProfile: Boolean): AudioAttributes =
+    AudioAttributes.Builder()
+        .setUsage(if (useSpeakerProfile) C.USAGE_GAME else C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+
+@OptIn(UnstableApi::class)
+private fun buildPreviewPlayer(
+    context: Context,
+    file: File,
+    useSpeakerProfile: Boolean,
+): ExoPlayer {
+    val renderersFactory = DefaultRenderersFactory(context)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        .setEnableDecoderFallback(true)
+    return ExoPlayer.Builder(context, renderersFactory)
+        .setAudioAttributes(buildPreviewAudioAttributes(useSpeakerProfile), true)
+        .build()
+        .apply {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = true
+            prepare()
+        }
+}
+
+@Composable
+fun rememberVideoPreviewState(
+    result: PreviewResult,
+    isFromDraft: Boolean = false,
+    onClearInput: () -> Unit = {},
+    onDraftSaved: () -> Unit = {},
+    onShareDraft: () -> Unit = {},
+    enableAudioBooster: Boolean = true,
+    onClose: () -> Unit,
+): VideoPreviewState {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val initialSpeakerRoute = remember(result.tempFile.absolutePath, enableAudioBooster) {
+        enableAudioBooster && PreviewAudioBooster.isBuiltInSpeaker(context)
+    }
+    val player = remember(result.tempFile.absolutePath) {
+        buildPreviewPlayer(context, result.tempFile, initialSpeakerRoute)
+    }
+    val booster = remember(result.tempFile.absolutePath, enableAudioBooster) {
+        if (enableAudioBooster) PreviewAudioBooster(context) else null
+    }
+    val state = remember(result.tempFile.absolutePath, player, isFromDraft, booster) {
+        VideoPreviewState(
+            context = context,
+            haptic = haptic,
+            scope = scope,
+            result = result,
+            player = player,
+            isFromDraft = isFromDraft,
+            audioBooster = booster,
+            onClearInput = onClearInput,
+            onDraftSaved = onDraftSaved,
+            onShareDraft = onShareDraft,
+            onClose = onClose,
+        )
+    }
+
+    DisposableEffect(player, lifecycleOwner, booster) {
+        var isLifecycleActive = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        var currentSpeakerRoute = initialSpeakerRoute
+
+        val syncAudioRoute: (Boolean) -> Unit = { useSpeakerProfile ->
+            if (enableAudioBooster && !state.isClosingNow && useSpeakerProfile != currentSpeakerRoute) {
+                currentSpeakerRoute = useSpeakerProfile
+                try {
+                    player.setAudioAttributes(buildPreviewAudioAttributes(useSpeakerProfile), true)
+                } catch (_: Throwable) { }
+            }
+        }
+
+        val listener = object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
+                    booster?.attach(audioSessionId, syncAudioRoute)
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                state.isPlaying = playing
+                if (playing && isLifecycleActive && !state.isClosingNow) {
+                    booster?.attach(player.audioSessionId, syncAudioRoute)
+                } else if (!playing) {
+                    booster?.release()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                val dur = player.duration
+                if (dur > 0L) state.durationMs = dur
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val ratio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
+                    if (ratio.isFinite() && ratio > 0f) state.videoAspectRatio = ratio
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Toast.makeText(context, context.getString(R.string.preview_toast_player_error), Toast.LENGTH_LONG).show()
+            }
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleActive = true
+                    if (!state.isClosingNow && player.isPlaying) {
+                        booster?.attach(player.audioSessionId, syncAudioRoute)
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isLifecycleActive = false
+                    if (player.isPlaying) player.pause()
+                    booster?.release()
+                }
+                else -> Unit
+            }
+        }
+
+        player.addListener(listener)
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
+            booster?.attach(player.audioSessionId, syncAudioRoute)
+        }
+
+        onDispose {
+            isLifecycleActive = false
+            booster?.release()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.removeListener(listener)
+            player.stop()
+            player.clearMediaItems()
+            player.release()
+        }
+    }
+
+    LaunchedEffect(state.isPlaying, state.isSeeking) {
+        while (state.isPlaying && !state.isSeeking) {
+            state.positionMs = player.currentPosition.coerceAtLeast(0L)
+            val dur = player.duration
+            if (dur > 0L) state.durationMs = dur
+            delay(50L)
+        }
+    }
+
+    return state
+}

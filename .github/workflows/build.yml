@@ -1,0 +1,395 @@
+
+name: Aeroshi Buck2 Experimental Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUCK2_VERSION: "2026-11-15"
+
+  ANDROID_PLATFORM: "android-37.1"
+  BUILD_TOOLS: "37.0.0"
+  NDK_VERSION: "30.0.16248370"
+
+  MIN_SDK_RUST: "29"
+  DOWNLOAD_FFMPEG: "yes"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+
+      # ==========================================
+      # CHECKOUT
+      # ==========================================
+
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # ==========================================
+      # JAVA
+      # ==========================================
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # ==========================================
+      # PYTHON
+      # ==========================================
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # ==========================================
+      # INSTALL BUCK2
+      # ==========================================
+
+      - name: Install Buck2
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/bin"
+
+          export BUCK2_INSTALL_DIR="$HOME/.local/bin"
+          export BUCK2_VERSION="$BUCK2_VERSION"
+
+          curl -fsSL \
+            https://raw.githubusercontent.com/facebook/buck2/main/install.sh \
+            | sh
+
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          "$HOME/.local/bin/buck2" --version
+
+      - name: Generate Buck2 Toolchain
+        shell: bash
+        run: |
+          mkdir -p toolchains
+
+          cat > toolchains/BUCK <<'EOF'
+          load("@prelude//toolchains:demo.bzl", "system_demo_toolchains")
+
+          system_demo_toolchains()
+          EOF
+          
+      # ==========================================
+      # CACHE BUCK2
+      # ==========================================
+
+      - name: Cache Buck2 Build
+        uses: actions/cache@v4
+        with:
+          path: |
+            buck-out
+            third_party/maven
+            ~/.cache/buck2-maven-to-buck
+          key: buck2-${{ runner.os }}-${{ hashFiles('buck-deps.txt', '.buckconfig', 'BUCK', 'toolchains/BUCK') }}
+          restore-keys: |
+            buck2-${{ runner.os }}-
+
+      # ==========================================
+      # ANDROID SDK CACHE
+      # ==========================================
+
+      - name: Cache Android SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.BUILD_TOOLS }}-${{ env.NDK_VERSION }}
+
+      # ==========================================
+      # INSTALL ANDROID SDK
+      # ==========================================
+
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" \
+              -name sdkmanager -type f | head -n 1)"
+          fi
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager not found"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+          if [ -d "$SDK_ROOT/platforms/$ANDROID_PLATFORM" ] && \
+             [ -d "$SDK_ROOT/build-tools/$BUILD_TOOLS" ] && \
+             [ -d "$SDK_ROOT/ndk/$NDK_VERSION" ]; then
+
+            echo "Android SDK cache hit"
+
+          else
+
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+
+            "$SDKMANAGER" --install \
+              "platform-tools" \
+              "platforms;$ANDROID_PLATFORM" \
+              "build-tools;$BUILD_TOOLS" \
+              "ndk;$NDK_VERSION"
+
+          fi
+
+      # ==========================================
+      # RUST CACHE
+      # ==========================================
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      # ==========================================
+      # CARGO NDK CACHE
+      # ==========================================
+
+      - name: Cache cargo-ndk
+        id: cargo-ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ runner.os }}-4.1.2
+
+      - name: Install cargo-ndk
+        if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p ~/.cargo/bin /tmp/cargo-ndk
+
+          curl --http1.1 -fsSL \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            "https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz" \
+            -o /tmp/cargo-ndk.tgz
+
+          tar -xzf /tmp/cargo-ndk.tgz -C /tmp/cargo-ndk
+
+          BIN="$(find /tmp/cargo-ndk \
+            -type f -name cargo-ndk | head -n 1)"
+
+          test -n "$BIN"
+
+          install -m 755 "$BIN" ~/.cargo/bin/cargo-ndk
+
+          cargo ndk --version
+
+      # ==========================================
+      # BUILD RUST CORE
+      # ==========================================
+
+      - name: Build Rust Core
+        working-directory: rust
+        env:
+          ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_HOME }}
+          ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+
+          cargo ndk \
+            -t arm64-v8a \
+            --platform "$MIN_SDK_RUST" \
+            -o ../jniLibs \
+            build --release
+
+      # ==========================================
+      # CACHE DAV1D
+      # ==========================================
+
+      - name: Cache dav1d
+        uses: actions/cache@v4
+        with:
+          path: jniLibs/arm64-v8a/libdav1d.so
+          key: dav1d-arm64-1.1.0
+
+      # ==========================================
+      # DOWNLOAD NATIVE LIBRARIES
+      # ==========================================
+
+      - name: Download Native Libraries
+        env:
+          FFMPEG_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so
+          DAV1D_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/1.1.0/libdav1d.so
+        shell: bash
+        run: |
+          mkdir -p jniLibs/arm64-v8a
+
+          if [ "$DOWNLOAD_FFMPEG" = "yes" ]; then
+            curl -fL "$FFMPEG_URL" \
+              -o jniLibs/arm64-v8a/libffmpeg.so
+          fi
+
+          if [ ! -s jniLibs/arm64-v8a/libdav1d.so ]; then
+            curl -fL "$DAV1D_URL" \
+              -o jniLibs/arm64-v8a/libdav1d.so
+          fi
+
+          ls -lh jniLibs/arm64-v8a/
+
+      # ==========================================
+      # GENERATE MAVEN BUCK FILES
+      # ==========================================
+
+      - name: Generate Maven Dependencies
+        shell: bash
+        run: |
+          mkdir -p third_party/maven
+
+          curl -fsSL \
+            "https://raw.githubusercontent.com/facebook/buck2/${BUCK2_VERSION}/tools/maven_to_buck/maven_to_buck.py" \
+            -o "$RUNNER_TEMP/maven_to_buck.py"
+
+          python3 "$RUNNER_TEMP/maven_to_buck.py" \
+            buck-deps.txt \
+            --out third_party/maven \
+            --package //third_party/maven \
+            --cache "$HOME/.cache/buck2-maven-to-buck" \
+            --prune
+
+      # ==========================================
+      # GENERATE TEMPORARY BUCK SIGNING KEY
+      # ==========================================
+
+      - name: Generate Temporary Buck Keystore
+        shell: bash
+        run: |
+          keytool -genkeypair \
+            -noprompt \
+            -keystore buck-dummy.jks \
+            -storepass android \
+            -keypass android \
+            -alias buckdummy \
+            -dname "CN=Aeroshi Buck2 CI" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000
+
+          cat > buck-dummy.keystore.properties <<'EOF'
+          key.store=buck-dummy.jks
+          key.alias=buckdummy
+          key.store.password=android
+          key.alias.password=android
+          EOF
+
+      # ==========================================
+      # BUILD RELEASE APK WITH BUCK2
+      # ==========================================
+
+      - name: Build Aeroshi Release
+        shell: bash
+        run: |
+          set -o pipefail
+
+          buck2 build \
+            -c android.sdk_path="$ANDROID_HOME" \
+            -c android.ndk_path="$ANDROID_NDK_HOME" \
+            //:aeroshi_release \
+            --show-output \
+            | tee "$RUNNER_TEMP/buck2-build.log"
+
+          APK="$(awk '$1 ~ /:aeroshi_release$/ {print $2; exit}' \
+            "$RUNNER_TEMP/buck2-build.log")"
+
+          if [ -z "$APK" ] || [ ! -f "$APK" ]; then
+            echo "Release APK not found"
+            exit 1
+          fi
+
+          echo "BUCK_APK=$APK" >> "$GITHUB_ENV"
+
+      # ==========================================
+      # SIGN WITH REAL RELEASE KEY
+      # ==========================================
+
+      - name: Sign Release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REAL_KEYSTORE="$RUNNER_TEMP/aeroshi-release.jks"
+          UNSIGNED_APK="$RUNNER_TEMP/aeroshi-unsigned.apk"
+          ALIGNED_APK="$RUNNER_TEMP/aeroshi-aligned.apk"
+
+          printf '%s' "$KEYSTORE_BASE64" \
+            | base64 -d > "$REAL_KEYSTORE"
+
+          test -s "$REAL_KEYSTORE"
+
+          ZIPALIGN="$ANDROID_HOME/build-tools/$BUILD_TOOLS/zipalign"
+          APKSIGNER="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
+
+          cp "$BUCK_APK" "$UNSIGNED_APK"
+
+          zip -d "$UNSIGNED_APK" \
+            'META-INF/*.SF' \
+            'META-INF/*.RSA' \
+            'META-INF/*.DSA' \
+            'META-INF/*.EC' || true
+
+          "$ZIPALIGN" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+
+          "$APKSIGNER" sign \
+            --ks "$REAL_KEYSTORE" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out aeroshi-arm64-release.apk \
+            "$ALIGNED_APK"
+
+          "$APKSIGNER" verify --verbose aeroshi-arm64-release.apk
+          
+      # ==========================================
+      # CLEANUP
+      # ==========================================
+
+      - name: Cleanup
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/aeroshi-release.jks"
+          rm -f "$RUNNER_TEMP/aeroshi-aligned.apk"
+          rm -f buck-dummy.jks
+          rm -f buck-dummy.keystore.properties
+
+      # ==========================================
+      # UPLOAD APK
+      # ==========================================
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: aeroshi-buck2-arm64-release
+          path: aeroshi-arm64-release.apk
+          if-no-files-found: error

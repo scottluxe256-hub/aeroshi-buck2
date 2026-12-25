@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aeroshi</string>
+
+    <!-- Standard error messages from RustBridge (lib.rs & command.rs) -->
+    <string name="err_invalid_config">Invalid compression configuration.</string>
+    <string name="err_jni_string">Failed to read native parameters (JNI).</string>
+    <string name="err_ffmpeg_missing">FFmpeg engine (libffmpeg.so) not found.</string>
+    <string name="err_input_missing">Input file not found or cannot be accessed.</string>
+    <string name="err_audio_missing">Replacement audio file not found.</string>
+    <string name="err_unknown">An unknown error occurred.</string>
+
+    <!-- Top header & bottom navigation -->
+    <string name="mode_video">Video</string>
+    <string name="mode_photo">Photo</string>
+    <string name="mode_audio">Audio</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_draft">Draft</string>
+    <string name="nav_support">Support</string>
+    <string name="nav_guide">Guide</string>
+    <string name="cd_info">Info</string>
+    <string name="cd_settings">Settings</string>
+    <string name="coming_next_fmt">%1$s · Coming next</string>
+
+    <!-- Home Video: Top section (input, compress button, presets) -->
+    <string name="top_select_video">Select video</string>
+    <string name="top_select_video_sub">Tap to pick from storage</string>
+    <string name="top_reading_video">Reading video…</string>
+    <string name="top_reading_video_sub">Checking resolution &amp; codec</string>
+    <string name="top_compress">Compress</string>
+    <string name="top_cancel">Cancel</string>
+    <string name="top_running_fmt">%1$d%% · Running</string>
+    <string name="top_starting">Starting…</string>
+    <string name="top_presets">PRESETS</string>
+    <string name="top_off">OFF</string>
+    <string name="top_speed_fmt">Speed %1$s</string>
+
+    <!-- Home Video: Toast messages -->
+    <string name="toast_video_read_failed">Failed to read selected video.</string>
+    <string name="toast_compress_canceled">Compression canceled.</string>
+    <string name="toast_compress_failed">Compression failed.</string>
+    <string name="toast_saved_fmt">Saved: %1$s</string>
+
+    <!-- Home Video: Config tabs & action buttons -->
+    <string name="tab_general">General</string>
+    <string name="tab_advanced">Advanced</string>
+    <string name="tab_output">Output</string>
+    <string name="cd_save_preset">Save preset</string>
+    <string name="cd_last_preset">Last preset</string>
+    <string name="cd_more_options">More options</string>
+    <string name="toast_save_soon">Save preset · Coming next</string>
+    <string name="toast_last_soon">Load last preset · Coming next</string>
+    <string name="toast_json_soon">Import / Export JSON · Coming next</string>
+    <string name="tab_controls_soon_fmt">%1$s controls · Coming next</string>
+
+    <!-- Home Video: Top attached audio indicator -->
+    <string name="top_audio_replaced_fmt">Audio: %1$s</string>
+    <string name="toast_audio_read_failed">Failed to read selected audio file.</string>
+
+    <!-- Home Video: General tab -->
+    <string name="general_pick_video_hint">Select a video above to unlock these controls.</string>
+    <string name="general_video_codec">Video codec</string>
+    <string name="general_resolution">Resolution</string>
+    <string name="general_original">Original</string>
+    <string name="general_original_res_sub">Keep original video dimensions</string>
+    <string name="general_original_fps_sub">Keep original frame rate</string>
+    <string name="general_badge_unsupported">Unsupported</string>
+    <string name="general_hw_unavailable_sub">No hardware encoder found on this device</string>
+    <string name="general_hw_limit_fmt">Exceeds HW limit (max %1$dp)</string>
+
+    <string name="general_rate_control">Rate control</string>
+    <string name="general_rc_tag_crf">CRF mode</string>
+    <string name="general_rc_tag_vbr">VBR mode</string>
+    <string name="general_rc_tag_cbr">CBR mode</string>
+    <string name="general_rc_desc_crf">Constant Rate Factor — targets steady visual quality.</string>
+    <string name="general_rc_desc_hw_crf">Hardware encoders map CRF to an estimated VBR bitrate.</string>
+    <string name="general_rc_desc_vbr">Variable Bitrate — targets an average bitrate across the video.</string>
+    <string name="general_rc_desc_cbr">Constant Bitrate — keeps bitrate steady from start to finish.</string>
+
+    <string name="general_quality_crf">Quality (CRF)</string>
+    <string name="general_crf_low_fmt">%1$d · Higher quality</string>
+    <string name="general_crf_high_fmt">%1$d · Smaller file</string>
+    <string name="general_target_bitrate">Target bitrate</string>
+    <string name="general_precision_pass">Precision pass</string>
+    <string name="general_precision_pass_sub">Better quality &amp; tighter size · slower</string>
+
+    <string name="general_frame_rate">Frame rate</string>
+    <string name="general_speed">Speed</string>
+
+    <!-- Home Video: General -> Audio Track -->
+    <string name="general_audio_track">AUDIO TRACK</string>
+    <string name="general_audio_replace">Replace</string>
+    <string name="general_audio_codec">Audio codec</string>
+    <string name="general_audio_mode">Mode</string>
+    <string name="general_audio_bitrate">Bitrate</string>
+    <string name="general_audio_vbr_quality">VBR level</string>
+    <string name="general_audio_vbr_sheet_sub">Higher level increases quality and file size.</string>
+    <string name="general_audio_profile">Profile</string>
+    <string name="general_audio_hev2_note">Locked to stereo (mono sources are converted automatically).</string>
+    <string name="general_audio_pick_title">Select audio or video file</string>
+    <string name="general_audio_pick_sub">Extracts audio track · MP3, M4A, FLAC, OPUS, MP4, MKV</string>
+    <string name="general_audio_reading">Reading audio…</string>
+    <string name="general_audio_reading_sub">Checking codec &amp; duration</string>
+    <string name="general_audio_from_video_fmt">From video · %1$s</string>
+    <string name="general_switch_mkv">Use MKV</string>
+    <string name="general_err_audio_not_picked">Select a replacement audio file or turn off Replace.</string>
+    <string name="cd_clear_audio">Remove replacement audio</string>
+    <string name="general_choose_codec">Choose codec</string>
+    <string name="cd_slider_decrease">Decrease value</string>
+    <string name="cd_slider_increase">Increase value</string>
+    <string name="general_custom_badge">Custom</string>
+    <string name="general_modified_from_fmt">Modified from %1$s</string>
+    <string name="general_reset_preset">Reset</string>
+    <string name="general_switch_container_fmt">Use %1$s</string>
+    <string name="general_audio_replace_missing">No local file attached — tap to select audio.</string>
+
+      <!-- Video Preview Screen -->
+    <string name="preview_title">Preview</string>
+    <string name="preview_save">Save</string>
+    <string name="preview_saved">Saved</string>
+    <string name="preview_saving">Saving…</string>
+    <string name="preview_draft">Draft</string>
+    <string name="preview_close">Close</string>
+    <string name="preview_cd_play">Play video</string>
+    <string name="preview_cd_pause">Pause video</string>
+    <string name="preview_toast_saved_fmt">Saved to %1$s</string>
+    <string name="preview_toast_save_failed">Failed to save video</string>
+    <string name="preview_toast_draft_soon">Draft cache (7 days) is coming soon</string>
+    <string name="preview_toast_player_error">Unable to play this video format</string>
+    <string name="top_cd_clear_video">Remove selected video</string>
+
+    <!-- Video Preview (Draft flow) -->
+    <string name="preview_drafted">Drafted</string>
+    <string name="preview_drafting">Saving…</string>
+    <string name="preview_toast_draft_saved">Saved to Drafts (7 days)</string>
+    <string name="preview_toast_auto_drafted">Moved to Drafts (7 days)</string>
+    <string name="preview_toast_draft_failed">Failed to save draft</string>
+
+    <!-- Drafts Tab -->
+    <string name="draft_title">Drafts</string>
+    <string name="draft_subtitle">Kept privately in app storage for 7 days</string>
+    <string name="draft_count_single">1 item</string>
+    <string name="draft_count_plural_fmt">%1$d items</string>
+    <string name="draft_save">Save</string>
+    <string name="draft_saved">Saved</string>
+    <string name="draft_saving">Saving…</string>
+    <string name="draft_share">Share</string>
+    <string name="draft_cd_preview">Preview draft</string>
+    <string name="draft_cd_delete">Delete draft</string>
+    <string name="draft_type_video">Video</string>
+    <string name="draft_type_photo">Photo</string>
+    <string name="draft_type_audio">Audio</string>
+    <string name="draft_expires_days_fmt">Expires in %1$dd</string>
+    <string name="draft_expires_hours_fmt">Expires in %1$dh</string>
+    <string name="draft_expires_soon">Expires soon</string>
+    <string name="draft_empty_video_title">No video drafts yet</string>
+    <string name="draft_empty_video_sub">Closed previews and saved video drafts stay here for 7 days.</string>
+    <string name="draft_empty_photo_title">No photo drafts yet</string>
+    <string name="draft_empty_photo_sub">Compressed photos kept as drafts will appear here.</string>
+    <string name="draft_empty_audio_title">No audio drafts yet</string>
+    <string name="draft_empty_audio_sub">Compressed audio kept as drafts will appear here.</string>
+    <string name="draft_delete_title">Delete draft?</string>
+    <string name="draft_delete_message">This file will be permanently removed from app storage.</string>
+    <string name="draft_delete_confirm">Delete</string>
+    <string name="draft_delete_cancel">Cancel</string>
+    <string name="draft_toast_deleted">Draft deleted</string>
+    <string name="draft_toast_share_failed">Unable to share this file</string>
+    <string name="draft_toast_no_player">No app available to open this file</string>
+    <string name="draft_photo_load_failed">Unable to load image preview</string>
+    <string name="general_preset_active_fmt">Preset: %1$s</string>
+</resources>

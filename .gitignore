@@ -1,0 +1,19 @@
+
+# Buck2
+/buck-out/
+/buck2
+
+# Generated Maven rules
+/third_party/maven/
+
+# Temporary signing files
+/buck-dummy.jks
+/buck-dummy.keystore.properties
+/aeroshi-release.jks
+
+# Build outputs
+/build/
+/target/
+
+# Local files
+.DS_Store
