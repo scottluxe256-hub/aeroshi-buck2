@@ -293,7 +293,7 @@ jobs:
             --package //third_party/maven \
             --repo https://maven.google.com \
             --repo https://repo1.maven.org/maven2 \
-            --repo https://maven.pkg.jetbrains.space/public/p/compose/dev \
+            --repo https://packages.jetbrains.team/maven/p/cmp/dev \
             --cache "$HOME/.cache/buck2-maven-to-buck" \
             --prune
             
