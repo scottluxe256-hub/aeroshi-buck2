@@ -59,6 +59,8 @@ jobs:
       - name: Install Buck2
         shell: bash
         run: |
+          set -euo pipefail
+
           mkdir -p "$HOME/.local/bin"
 
           export BUCK2_INSTALL_DIR="$HOME/.local/bin"
@@ -75,6 +77,8 @@ jobs:
       - name: Generate Buck2 Toolchain
         shell: bash
         run: |
+          set -euo pipefail
+
           mkdir -p toolchains
 
           cat > toolchains/BUCK <<'EOF'
@@ -82,7 +86,7 @@ jobs:
 
           system_demo_toolchains()
           EOF
-          
+
       # ==========================================
       # CACHE BUCK2
       # ==========================================
@@ -118,6 +122,8 @@ jobs:
       - name: Install Android SDK and NDK
         shell: bash
         run: |
+          set -euo pipefail
+
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
@@ -180,6 +186,8 @@ jobs:
         if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
+          set -euo pipefail
+
           mkdir -p ~/.cargo/bin /tmp/cargo-ndk
 
           curl --http1.1 -fsSL \
@@ -198,6 +206,8 @@ jobs:
 
           install -m 755 "$BIN" ~/.cargo/bin/cargo-ndk
 
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
           cargo ndk --version
 
       # ==========================================
@@ -211,6 +221,8 @@ jobs:
           ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
         shell: bash
         run: |
+          set -euo pipefail
+
           rustup target add aarch64-linux-android
 
           cargo ndk \
@@ -239,15 +251,17 @@ jobs:
           DAV1D_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/1.1.0/libdav1d.so
         shell: bash
         run: |
+          set -euo pipefail
+
           mkdir -p jniLibs/arm64-v8a
 
           if [ "$DOWNLOAD_FFMPEG" = "yes" ]; then
-            curl -fL "$FFMPEG_URL" \
+            curl -fL --retry 3 "$FFMPEG_URL" \
               -o jniLibs/arm64-v8a/libffmpeg.so
           fi
 
           if [ ! -s jniLibs/arm64-v8a/libdav1d.so ]; then
-            curl -fL "$DAV1D_URL" \
+            curl -fL --retry 3 "$DAV1D_URL" \
               -o jniLibs/arm64-v8a/libdav1d.so
           fi
 
@@ -258,12 +272,20 @@ jobs:
       # ==========================================
 
       - name: Download Maven converter
+        shell: bash
         run: |
-    mkdir -p third_party/maven
-    curl -fL --retry 3 \
-      https://raw.githubusercontent.com/facebook/buck2/main/tools/maven_to_buck/maven_to_buck.py \
-      -o third_party/maven/maven_to_buck.py
-    test -s third_party/maven/maven_to_buck.py
+          set -euo pipefail
+
+          mkdir -p third_party/maven
+
+          curl -fL \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            https://raw.githubusercontent.com/facebook/buck2/main/tools/maven_to_buck/maven_to_buck.py \
+            -o "$RUNNER_TEMP/maven_to_buck.py"
+
+          test -s "$RUNNER_TEMP/maven_to_buck.py"
 
           python3 "$RUNNER_TEMP/maven_to_buck.py" \
             buck-deps.txt \
@@ -279,6 +301,8 @@ jobs:
       - name: Generate Temporary Buck Keystore
         shell: bash
         run: |
+          set -euo pipefail
+
           keytool -genkeypair \
             -noprompt \
             -keystore buck-dummy.jks \
@@ -304,7 +328,7 @@ jobs:
       - name: Build Aeroshi Release
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
 
           buck2 build \
             -c android.sdk_path="$ANDROID_HOME" \
@@ -368,7 +392,7 @@ jobs:
             "$ALIGNED_APK"
 
           "$APKSIGNER" verify --verbose aeroshi-arm64-release.apk
-          
+
       # ==========================================
       # CLEANUP
       # ==========================================
@@ -378,6 +402,7 @@ jobs:
         shell: bash
         run: |
           rm -f "$RUNNER_TEMP/aeroshi-release.jks"
+          rm -f "$RUNNER_TEMP/aeroshi-unsigned.apk"
           rm -f "$RUNNER_TEMP/aeroshi-aligned.apk"
           rm -f buck-dummy.jks
           rm -f buck-dummy.keystore.properties
