@@ -90,7 +90,7 @@ android_binary(
         "application_id": "com.scott.aeroshi",
         "min_sdk_version": 29,
         "target_sdk_version": 37,
-        "version_code": 1,
+        "version_code": "1",
         "version_name": "1.0.0",
     },
 
