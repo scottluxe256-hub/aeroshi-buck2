@@ -257,8 +257,8 @@ jobs:
       # GENERATE MAVEN BUCK FILES
       # ==========================================
 
-- name: Download Maven converter
-  run: |
+      - name: Download Maven converter
+        run: |
     mkdir -p third_party/maven
     curl -fL --retry 3 \
       https://raw.githubusercontent.com/facebook/buck2/main/tools/maven_to_buck/maven_to_buck.py \
