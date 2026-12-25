@@ -325,6 +325,129 @@ jobs:
           EOF
 
       # ==========================================
+      # EXPAND AND PATCH BUCK2 PRELUDE
+      # ==========================================
+
+      - name: Fix Buck2 Manifest Merger Repository
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Expanding bundled Buck2 Prelude..."
+
+          buck2 expand-external-cell prelude
+
+          PRELUDE_BUCK="prelude/toolchains/android/third-party/BUCK"
+
+          if [ ! -f "$PRELUDE_BUCK" ]; then
+            echo "ERROR: Prelude BUCK file tidak ditemukan!"
+            exit 1
+          fi
+
+          echo "Patching manifest-merger repository..."
+
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("prelude/toolchains/android/third-party/BUCK")
+          content = path.read_text()
+
+          pattern = re.compile(
+              r'(third_party_jar\(\s*name\s*=\s*"manifest-merger",'
+              r'[\s\S]*?\burl\s*=\s*")([^"]+)(")',
+              re.MULTILINE
+          )
+
+          match = pattern.search(content)
+
+          if not match:
+              raise SystemExit(
+                  "ERROR: Definisi manifest-merger tidak ditemukan!"
+              )
+
+          old_url = match.group(2)
+
+          if old_url.startswith("mvn:"):
+              coordinates = old_url[4:]
+
+              if coordinates.startswith("https://"):
+                  _, coordinates = coordinates.split(":", 1)
+
+              new_url = (
+                  "mvn:https://maven.google.com:"
+                  + coordinates
+              )
+
+          elif old_url.startswith(
+              "https://repo1.maven.org/maven2/"
+          ):
+              new_url = old_url.replace(
+                  "https://repo1.maven.org/maven2",
+                  "https://maven.google.com",
+                  1
+              )
+
+          else:
+              raise SystemExit(
+                  f"ERROR: Format URL tidak dikenali: {old_url}"
+              )
+
+          content = (
+              content[:match.start(2)]
+              + new_url
+              + content[match.end(2):]
+          )
+
+          path.write_text(content)
+
+          print("Old URL:", old_url)
+          print("New URL:", new_url)
+          print("Patch berhasil!")
+          PY
+
+          echo "Removing bundled Prelude configuration..."
+
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path(".buckconfig")
+          content = path.read_text()
+
+          content, count = re.subn(
+              r"(?m)^\[external_cells\]\s*\n"
+              r"prelude\s*=\s*bundled\s*\n?",
+              "",
+              content
+          )
+
+          if count != 1:
+              raise SystemExit(
+                  "ERROR: Konfigurasi bundled Prelude "
+                  "tidak ditemukan atau jumlahnya tidak sesuai!"
+              )
+
+          path.write_text(content)
+          print("Local Prelude activated!")
+          PY
+
+          echo "Checking Google Maven artifact..."
+
+          curl -fLsS \
+            --retry 3 \
+            --retry-all-errors \
+            -o /dev/null \
+            -w "HTTP status: %{http_code}\n" \
+            https://maven.google.com/com/android/tools/build/manifest-merger/31.7.3/manifest-merger-31.7.3.jar
+
+          echo "Restarting Buck2 daemon..."
+
+          buck2 kill
+
+          echo "Prelude patch completed!"
+          
+      # ==========================================
       # BUILD RELEASE APK WITH BUCK2
       # ==========================================
 
