@@ -257,14 +257,13 @@ jobs:
       # GENERATE MAVEN BUCK FILES
       # ==========================================
 
-      - name: Generate Maven Dependencies
-        shell: bash
-        run: |
-          mkdir -p third_party/maven
-
-          curl -fsSL \
-            "https://raw.githubusercontent.com/facebook/buck2/${BUCK2_VERSION}/tools/maven_to_buck/maven_to_buck.py" \
-            -o "$RUNNER_TEMP/maven_to_buck.py"
+- name: Download Maven converter
+  run: |
+    mkdir -p third_party/maven
+    curl -fL --retry 3 \
+      https://raw.githubusercontent.com/facebook/buck2/main/tools/maven_to_buck/maven_to_buck.py \
+      -o third_party/maven/maven_to_buck.py
+    test -s third_party/maven/maven_to_buck.py
 
           python3 "$RUNNER_TEMP/maven_to_buck.py" \
             buck-deps.txt \
